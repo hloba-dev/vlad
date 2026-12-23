@@ -13,7 +13,7 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
 import { DAY } from "@/lib/time";
-import type { Feeding, Sleep, Toilet } from "@/lib/types";
+import type { Feeding, NewSolid, Sleep, Solid, Toilet } from "@/lib/types";
 
 const HISTORY_DAYS = 31;
 const AUTO_REFRESH_MS = 60_000;
@@ -23,7 +23,7 @@ const TOAST_MS = 2800;
 const NOT_CONFIGURED =
   "Supabase не настроен. Заполните NEXT_PUBLIC_SUPABASE_URL и NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.";
 
-export type TableName = "feedings" | "toilets" | "sleeps";
+export type TableName = "feedings" | "toilets" | "sleeps" | "solids";
 export type ToastTone = "ok" | "error";
 type Toast = { id: number; text: string; tone: ToastTone };
 
@@ -31,6 +31,9 @@ type Snapshot = {
   feedings: Feeding[];
   toilets: Toilet[];
   sleeps: Sleep[];
+  solids: Solid[];
+  /** The database was created before solids were added; schema.sql must be rerun. */
+  solidsMissing: boolean;
   loaded: boolean;
   error: string | null;
   updatedAt: number | null;
@@ -41,12 +44,14 @@ type DataContextValue = Snapshot & {
   /** Shared clock for "… назад" labels; ticks on its own and after every refresh. */
   now: number;
   toast: Toast | null;
-  refresh: () => Promise<void>;
+  /** Resolves to false when the data could not be loaded. */
+  refresh: () => Promise<boolean>;
   notify: (text: string, tone?: ToastTone) => void;
   addFeeding: (at: Date, amountMl: number) => Promise<void>;
   addToilet: (at: Date) => Promise<void>;
   startSleep: (at: Date) => Promise<void>;
   endSleep: (id: string, at: Date) => Promise<void>;
+  addSolid: (at: Date, solid: NewSolid) => Promise<void>;
   remove: (table: TableName, id: string) => Promise<void>;
 };
 
@@ -54,6 +59,8 @@ const EMPTY: Snapshot = {
   feedings: [],
   toilets: [],
   sleeps: [],
+  solids: [],
+  solidsMissing: false,
   loaded: false,
   error: null,
   updatedAt: null,
@@ -61,10 +68,14 @@ const EMPTY: Snapshot = {
 
 const DataContext = createContext<DataContextValue | null>(null);
 
+function isMissingTable(code?: string): boolean {
+  return code === "PGRST205" || code === "42P01";
+}
+
 export function errorMessage(error: unknown): string {
   const { code, message } = (error ?? {}) as { code?: string; message?: string };
-  if (code === "PGRST205" || code === "42P01") {
-    return "В Supabase нет таблиц. Выполните supabase/schema.sql в SQL Editor.";
+  if (isMissingTable(code)) {
+    return "В Supabase не хватает таблиц. Выполните supabase/schema.sql в SQL Editor.";
   }
   if (code === "42501") {
     return "Нет доступа к таблицам. Выполните supabase/schema.sql в SQL Editor.";
@@ -84,13 +95,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refresh = useCallback(async () => {
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured) return false;
     const seq = ++requestSeq.current;
     setRefreshing(true);
     try {
       const supabase = getSupabase();
       const since = new Date(Date.now() - HISTORY_DAYS * DAY).toISOString();
-      const [feedings, toilets, sleeps] = await Promise.all([
+      const [feedings, toilets, sleeps, solids] = await Promise.all([
         supabase
           .from("feedings")
           .select("id, fed_at, amount_ml")
@@ -106,26 +117,41 @@ export function DataProvider({ children }: { children: ReactNode }) {
           .select("id, started_at, ended_at")
           .gte("started_at", since)
           .order("started_at", { ascending: false }),
+        supabase
+          .from("solids")
+          .select("id, eaten_at, product, amount, unit, reaction, note")
+          .gte("eaten_at", since)
+          .order("eaten_at", { ascending: false }),
       ]);
-      const failure = feedings.error ?? toilets.error ?? sleeps.error;
+      // A database without the newer table must not take the rest of the diary down.
+      const solidsMissing = isMissingTable(solids.error?.code);
+      const failure =
+        feedings.error ??
+        toilets.error ??
+        sleeps.error ??
+        (solidsMissing ? null : solids.error);
       if (failure) throw failure;
       // A newer request is in flight; let it deliver the result.
-      if (seq !== requestSeq.current) return;
+      if (seq !== requestSeq.current) return true;
       setSnapshot({
         feedings: (feedings.data ?? []) as Feeding[],
         toilets: (toilets.data ?? []) as Toilet[],
         sleeps: (sleeps.data ?? []) as Sleep[],
+        solids: (solids.data ?? []) as Solid[],
+        solidsMissing,
         loaded: true,
         error: null,
         updatedAt: Date.now(),
       });
+      return true;
     } catch (error) {
-      if (seq !== requestSeq.current) return;
+      if (seq !== requestSeq.current) return true;
       setSnapshot((previous) => ({
         ...previous,
         loaded: true,
         error: errorMessage(error),
       }));
+      return false;
     } finally {
       if (seq === requestSeq.current) {
         setRefreshing(false);
@@ -195,6 +221,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
             .from("sleeps")
             .update({ ended_at: at.toISOString() })
             .eq("id", id),
+        ),
+      addSolid: (at, solid) =>
+        write((supabase) =>
+          supabase.from("solids").insert({ eaten_at: at.toISOString(), ...solid }),
         ),
       remove: (table, id) =>
         write((supabase) => supabase.from(table).delete().eq("id", id)),

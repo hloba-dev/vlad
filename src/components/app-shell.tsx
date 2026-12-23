@@ -10,6 +10,9 @@ import {
   HomeIcon,
   RefreshIcon,
 } from "@/components/icons";
+import { PullToRefresh } from "@/components/pull-to-refresh";
+import { Splash, type IntroPhase } from "@/components/splash";
+import { haptic } from "@/lib/haptic";
 import { useIsClient } from "@/lib/hooks";
 import { formatClock } from "@/lib/time";
 
@@ -18,6 +21,7 @@ const TITLES: Record<string, string> = {
   "/feeding": "Еда",
   "/sleep": "Сон",
   "/toilet": "Туалет",
+  "/solids": "Прикорм",
   "/dashboard": "Статистика",
 };
 
@@ -29,6 +33,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isClient = useIsClient();
   const { refresh, refreshing, updatedAt, error, toast } = useData();
   const [spinning, setSpinning] = useState(false);
+  // Counts refreshes the user asked for; each one replays the "updated" blink.
+  const [refreshCount, setRefreshCount] = useState(0);
+  const [intro, setIntro] = useState<IntroPhase>("hold");
 
   const onDashboard = pathname === "/dashboard";
   const onSubpage = pathname !== "/" && !onDashboard;
@@ -36,17 +43,32 @@ export function AppShell({ children }: { children: ReactNode }) {
   async function handleRefresh() {
     if (spinning) return;
     setSpinning(true);
-    await Promise.all([
+    const [updated] = await Promise.all([
       refresh(),
       new Promise((resolve) => setTimeout(resolve, MIN_SPIN_MS)),
     ]);
     setSpinning(false);
+    if (updated) {
+      haptic();
+      setRefreshCount((count) => count + 1);
+    }
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col">
-      <header className="sticky top-0 z-20 bg-bg/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-        <div className="flex h-14 items-center gap-1 px-4">
+    <div data-intro={intro} className="mx-auto flex min-h-dvh w-full max-w-md flex-col">
+      <Splash phase={intro} onPhase={setIntro} />
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+        <div className="ambient ambient-food" />
+        <div className="ambient ambient-sleep" />
+        <div className="ambient ambient-toilet" />
+      </div>
+
+      <header
+        className={`sticky top-0 z-20 pt-[env(safe-area-inset-top)] ${
+          pathname === "/" ? "" : "bg-bg/75 backdrop-blur-xl"
+        }`}
+      >
+        <div className="flex h-17 items-center gap-1 px-4">
           {onSubpage && (
             <Link
               href="/"
@@ -57,38 +79,47 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
           )}
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-2xl leading-7 font-bold">
+            <h1 className="truncate text-[28px] leading-8 font-bold tracking-tight">
               {TITLES[pathname] ?? TITLES["/"]}
             </h1>
-            <p className="h-4 truncate text-xs leading-4 text-muted">
+            <p
+              key={refreshCount}
+              className={`h-[18px] truncate text-[13px] leading-[18px] text-muted ${
+                refreshCount > 0 ? "blink" : ""
+              }`}
+            >
               {updatedAt ? `Обновлено в ${formatClock(updatedAt)}` : ""}
             </p>
           </div>
           <button
             type="button"
             onClick={handleRefresh}
-            className="flex h-11 shrink-0 items-center gap-2 rounded-full border border-line bg-card px-4 font-semibold shadow-sm active:bg-ink/8"
+            aria-label="Обновить"
+            className="-mr-0.5 grid size-11 shrink-0 place-items-center"
           >
-            <RefreshIcon
-              className={`size-5 ${spinning || refreshing ? "animate-spin" : ""}`}
-            />
-            Обновить
+            <span className="grid size-10 place-items-center rounded-full border border-line bg-card">
+              <RefreshIcon
+                className={`size-5 ${spinning || refreshing ? "animate-spin motion-reduce:animate-none" : ""}`}
+              />
+            </span>
           </button>
         </div>
       </header>
 
-      {error && (
-        <div
-          role="alert"
-          className="mx-4 mt-1 mb-2 rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm"
-        >
-          {error}
-        </div>
-      )}
+      <PullToRefresh onRefresh={handleRefresh} className="flex flex-1 flex-col">
+        {error && (
+          <div
+            role="alert"
+            className="mx-4 mt-1 mb-2 rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm"
+          >
+            {error}
+          </div>
+        )}
 
-      <main className="flex flex-1 flex-col px-4 pt-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
-        {isClient ? children : null}
-      </main>
+        <main className="flex flex-1 flex-col px-4 pt-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
+          {isClient ? children : null}
+        </main>
+      </PullToRefresh>
 
       {toast && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-50 flex justify-center px-4">
@@ -104,7 +135,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-card/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
+      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-card/60 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl backdrop-saturate-150">
         <div className="mx-auto grid h-16 max-w-md grid-cols-2">
           <NavLink href="/" label="Главная" active={!onDashboard}>
             <HomeIcon />
@@ -133,11 +164,15 @@ function NavLink({
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold ${
+      className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-opacity active:opacity-60 ${
         active ? "text-ink" : "text-muted"
       }`}
     >
-      {children}
+      <span
+        className={`grid h-8 w-16 place-items-center rounded-full ${active ? "bg-ink/12" : ""}`}
+      >
+        {children}
+      </span>
       {label}
     </Link>
   );

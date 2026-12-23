@@ -10,6 +10,7 @@ import {
   buildDayStats,
   type DayStat,
 } from "@/lib/stats";
+import { reactionLabel, solidAmount } from "@/lib/solids";
 import {
   dayKey,
   dayLabel,
@@ -30,6 +31,7 @@ const COLORS = {
   food: "var(--food)",
   sleep: "var(--sleep)",
   toilet: "var(--toilet)",
+  weaning: "var(--weaning)",
 } as const;
 type Tone = keyof typeof COLORS;
 
@@ -46,18 +48,19 @@ type TimelineItem = {
   time: string;
   tone: Tone;
   text: string;
+  note?: string;
 };
 
 export default function DashboardPage() {
-  const { feedings, toilets, sleeps, loaded, now } = useData();
+  const { feedings, toilets, sleeps, solids, loaded, now } = useData();
   const [range, setRange] = useState<Range>(7);
   // Selected day, counted in days back from today.
   const [back, setBack] = useState(0);
 
   const todayStart = startOfDay(now).getTime();
   const stats = useMemo(
-    () => buildDayStats({ feedings, toilets, sleeps }, todayStart, TOTAL_DAYS, now),
-    [feedings, toilets, sleeps, todayStart, now],
+    () => buildDayStats({ feedings, toilets, sleeps, solids }, todayStart, TOTAL_DAYS, now),
+    [feedings, toilets, sleeps, solids, todayStart, now],
   );
 
   const selected = stats[stats.length - 1 - back];
@@ -124,6 +127,19 @@ export default function DashboardPage() {
         time: formatClock(at),
         tone: "toilet",
         text: "Туалет",
+      });
+    }
+  }
+  for (const solid of solids) {
+    const at = Date.parse(solid.eaten_at);
+    if (at >= selected.start && at < selected.end) {
+      timeline.push({
+        key: `solid-${solid.id}`,
+        at,
+        time: formatClock(at),
+        tone: "weaning",
+        text: `Прикорм · ${solid.product}, ${solidAmount(solid)}`,
+        note: [reactionLabel(solid.reaction), solid.note].filter(Boolean).join(" · "),
       });
     }
   }
@@ -206,6 +222,16 @@ export default function DashboardPage() {
                 : NONE
             }
             detail={selected.toiletCount > 0 ? "" : "нет записей"}
+          />
+          <SummaryRow
+            emoji="🥣"
+            label="Прикорм"
+            value={
+              selected.solidCount > 0
+                ? `${selected.solidCount} ${timesWord(selected.solidCount)}`
+                : NONE
+            }
+            detail={selected.solidCount > 0 ? "" : "нет записей"}
           />
         </dl>
       </section>
@@ -313,7 +339,10 @@ export default function DashboardPage() {
                   className="size-2.5 shrink-0 rounded-full"
                   style={{ background: COLORS[item.tone] }}
                 />
-                <span className="min-w-0 flex-1">{item.text}</span>
+                <span className="min-w-0 flex-1 break-words">
+                  <span className="block">{item.text}</span>
+                  {item.note && <span className="block text-xs text-muted">{item.note}</span>}
+                </span>
                 <span className="shrink-0 font-semibold tabular-nums">{item.time}</span>
               </li>
             ))}

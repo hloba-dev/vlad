@@ -1,10 +1,11 @@
 import { addDays, HOUR } from "@/lib/time";
-import type { Feeding, Sleep, Toilet } from "@/lib/types";
+import type { Feeding, Sleep, Solid, Toilet } from "@/lib/types";
 
 export type TrackerData = {
   feedings: Feeding[];
   toilets: Toilet[];
   sleeps: Sleep[];
+  solids: Solid[];
 };
 
 export type DayStat = {
@@ -17,6 +18,7 @@ export type DayStat = {
   toiletCount: number;
   sleepMs: number;
   sleepCount: number;
+  solidCount: number;
 };
 
 const MAX_FEED_GAP = 12 * HOUR;
@@ -59,6 +61,7 @@ export function buildDayStats(
       toiletCount: 0,
       sleepMs: 0,
       sleepCount: 0,
+      solidCount: 0,
     };
     for (const feeding of data.feedings) {
       const at = Date.parse(feeding.fed_at);
@@ -70,6 +73,10 @@ export function buildDayStats(
     for (const toilet of data.toilets) {
       const at = Date.parse(toilet.happened_at);
       if (at >= start && at < end) stat.toiletCount += 1;
+    }
+    for (const solid of data.solids) {
+      const at = Date.parse(solid.eaten_at);
+      if (at >= start && at < end) stat.solidCount += 1;
     }
     for (const sleep of data.sleeps) {
       const from = Date.parse(sleep.started_at);

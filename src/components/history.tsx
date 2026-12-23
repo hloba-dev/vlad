@@ -85,7 +85,7 @@ export function History({ groups, empty, onDelete }: HistoryProps) {
               return (
                 <li key={row.id} className="flex min-h-13 items-center gap-3 py-1.5 pr-2 pl-4">
                   <span className="shrink-0 font-semibold tabular-nums">{row.time}</span>
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-0 flex-1 break-words">
                     <span className="block">{row.text}</span>
                     {row.note && <span className="block text-xs text-muted">{row.note}</span>}
                   </span>

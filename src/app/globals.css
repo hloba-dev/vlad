@@ -11,22 +11,24 @@
   --food: #eb6834;
   --sleep: #4a3aa7;
   --toilet: #1baf7a;
+  --weaning: #e09a10;
   --danger: #d03b3b;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #0e0e0d;
-    --card: #1b1b19;
-    --ink: #f6f5f1;
-    --ink-2: #c3c2b7;
-    --muted: #8f8d86;
-    --line: #2e2e2b;
-    --food: #d95926;
-    --sleep: #9085e9;
-    --toilet: #199e70;
-    --danger: #e66767;
+    --bg: #0b0b0c;
+    --card: #17171a;
+    --ink: #f5f5f7;
+    --ink-2: #c4c4ca;
+    --muted: #8e8e96;
+    --line: rgba(255, 255, 255, 0.06);
+    --food: #ff7a45;
+    --sleep: #9b8cff;
+    --toilet: #2fc489;
+    --weaning: #ffb32e;
+    --danger: #ff6b6b;
   }
 }
 
@@ -40,6 +42,7 @@
   --color-food: var(--food);
   --color-sleep: var(--sleep);
   --color-toilet: var(--toilet);
+  --color-weaning: var(--weaning);
   --color-danger: var(--danger);
 }
 
@@ -50,6 +53,7 @@
 }
 
 html {
+  overscroll-behavior-y: none;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -146,10 +150,253 @@ button:disabled {
   animation: toast-in 0.2s ease-out;
 }
 
+/* Slow coloured glow behind the content. Gradients instead of blur filters:
+   the same look without repainting a large blur on every frame. */
+.ambient {
+  position: absolute;
+  width: 440px;
+  height: 440px;
+  opacity: 0.2;
+  animation: drift 26s ease-in-out infinite alternate;
+}
+
+.ambient-food {
+  top: -60px;
+  left: -170px;
+  background: radial-gradient(circle, var(--food), transparent 68%);
+}
+
+.ambient-sleep {
+  top: 22%;
+  right: -190px;
+  background: radial-gradient(circle, var(--sleep), transparent 68%);
+  animation-duration: 32s;
+  animation-direction: alternate-reverse;
+}
+
+.ambient-toilet {
+  bottom: -80px;
+  left: -90px;
+  background: radial-gradient(circle, var(--toilet), transparent 68%);
+  opacity: 0.15;
+  animation-duration: 38s;
+}
+
+@keyframes drift {
+  from {
+    transform: translate(-24px, -30px) scale(0.95);
+  }
+  to {
+    transform: translate(48px, 56px) scale(1.12);
+  }
+}
+
+.glass-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  backdrop-filter: blur(24px) saturate(1.5);
+  transition: transform 0.25s cubic-bezier(0.34, 1.5, 0.64, 1);
+}
+
+.glass-card:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.glass-card[data-active] {
+  border-color: color-mix(in srgb, var(--tone) 40%, transparent);
+}
+
+.glass-card[data-active]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(
+    circle at 20% 0%,
+    color-mix(in srgb, var(--tone) 38%, transparent),
+    color-mix(in srgb, var(--tone) 10%, transparent) 75%
+  );
+  animation: fade-in 0.4s ease-out;
+}
+
+.pulse-dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.pulse-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--tone);
+  animation: pulse-ring 1.6s ease-out infinite;
+}
+
+@keyframes pulse-ring {
+  from {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+
+/* Cards wait for the splash, then rise one after another. */
+.card-in {
+  animation: card-in 0.4s cubic-bezier(0.34, 1.4, 0.64, 1) backwards;
+  animation-delay: calc(var(--order) * 60ms);
+}
+
+[data-intro="hold"] .card-in {
+  animation: none;
+  opacity: 0;
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+.shimmer {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--ink) 14%, transparent),
+    transparent
+  );
+  animation: shimmer 1.3s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.roll-in {
+  animation: roll-in 0.25s ease-out;
+}
+
+.roll-out {
+  animation: roll-out 0.25s ease-out forwards;
+}
+
+@keyframes roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+@keyframes roll-out {
+  to {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
+
+.blink {
+  animation: blink 0.4s ease-out 2;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.ptr-spin {
+  animation: ptr-spin 0.8s linear infinite;
+}
+
+@keyframes ptr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.splash-bg {
+  transition: opacity 0.3s ease-out;
+}
+
+.splash-orbit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 88px;
+  height: 88px;
+  margin: -44px 0 0 -44px;
+  animation: ptr-spin 3s linear infinite;
+}
+
+.splash-orb {
+  animation: breathe 0.7s ease-in-out infinite alternate;
+}
+
+.splash-burst {
+  pointer-events: none;
+}
+
+.splash-burst .splash-bg,
+.splash-burst .splash-orbit {
+  opacity: 0;
+}
+
+@keyframes breathe {
+  from {
+    transform: scale(0.9);
+  }
+  to {
+    transform: scale(1.25);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sheet-panel,
-  .sheet-backdrop,
-  .toast {
+  .toast,
+  .card-in {
+    animation: fade-in 0.2s ease-out backwards;
+  }
+
+  .splash,
+  .roll-out {
+    display: none;
+  }
+
+  .ambient,
+  .roll-in,
+  .blink,
+  .shimmer::after,
+  .pulse-dot::after,
+  .ptr-spin {
     animation: none;
+  }
+
+  .glass-card {
+    transition: none;
   }
 }
